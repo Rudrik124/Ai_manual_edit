@@ -96,6 +96,7 @@ import { generateThumbnail } from "@/lib/thumbnail";
 import { CustomRatioModal } from "./components/CustomRatioModal";
 import { SlidersHorizontal } from "lucide-react";
 import { TimelineHub } from "./components/TimelineHub";
+import { CommandAgentPanel } from "./components/CommandAgentPanel";
 
 import { PremiumModal } from "@/components/premium-modal";
 import { MusicPickerModal } from "@/components/editor/music-picker-modal";
@@ -722,6 +723,13 @@ const FilmoraLeftPanel = memo(({
                                             </div>
                                         ))}
                                     </div>
+                                    <button 
+                                        onClick={() => window.open('http://localhost:5173', '_blank')}
+                                        className="mt-2 w-full flex items-center justify-center gap-2 p-2 rounded-lg bg-gradient-to-r from-teal-500/20 to-purple-500/20 border border-teal-500/30 hover:from-teal-500/30 hover:to-purple-500/30 transition-all text-slate-200 group"
+                                    >
+                                        <Wand2 className="w-4 h-4 text-teal-400 group-hover:scale-110 transition-transform" />
+                                        <span className="text-[9px] font-bold uppercase tracking-widest text-teal-300">Open Command Agent</span>
+                                    </button>
                                 </div>
                                 <div>
                                     <span className="text-[7.5px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Creative Quick Tools</span>
@@ -2162,7 +2170,9 @@ export const QuickEditStyleScreen = memo(function QuickEditStyleScreen() {
 
 
     const [mediaItems, setMediaItems] = useState<Array<{ id: string, file: File | null, preview: string, type: 'video' | 'image', duration: number }>>([]);
-    const [libraryAssets, setLibraryAssets] = useState<Array<{ id: string, file: File | null, preview: string, type: 'video' | 'image', duration: number }>>([]);
+    const [libraryAssets, setLibraryAssets] = useState<Array<{ id: string, file: File | null, preview: string, type: 'video' | 'image' | 'audio', duration: number }>>([]);
+    const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
+    const [leftTab, setLeftTab] = useState<'media' | 'stock' | 'audio' | 'titles' | 'transitions' | 'effects' | 'filters' | 'frames' | 'tools'>('media');
     const [isMediaPoolVisible, setIsMediaPoolVisible] = useState(true);
     const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
     const [audioTracks, setAudioTracks] = useState<Array<{ id: string, name: string, type: 'extracted' | 'direct', file?: File }>>([]);
@@ -4128,6 +4138,149 @@ export const QuickEditStyleScreen = memo(function QuickEditStyleScreen() {
         }
     };
 
+    // ── AI Command Agent action executor ──────────────────────────────────────
+    const handleCommandActions = useCallback((actions: any[]) => {
+        for (const action of actions) {
+            if (!action || action.type === 'unsupported') continue;
+
+            const { type, target, capabilityId, text } = action;
+
+            // Resolve clip indices from target string
+            // target can be: "clip 1", "clip 2", "all", "selected"
+            const resolveClipIds = (): string[] => {
+                if (target === 'all') return mediaItems.map((m: any) => m.id);
+                if (target === 'selected') return activePreviewId ? [activePreviewId] : [];
+                const m = /clip\s+(\d+)/i.exec(target || '');
+                if (m) {
+                    const idx = parseInt(m[1], 10) - 1; // 1-based -> 0-based
+                    if (mediaItems[idx]) return [mediaItems[idx].id];
+                }
+                // Fallback to active clip
+                return activePreviewId ? [activePreviewId] : [];
+            };
+
+            const clipIds = resolveClipIds();
+            if (clipIds.length === 0) {
+                console.warn('[CommandAgent] No valid clip resolved for target:', target);
+                continue;
+            }
+
+            switch (type) {
+                case 'applyEffect':
+                case 'removeEffect': {
+                    const effectId = type === 'removeEffect' ? 'none' : capabilityId;
+                    clipIds.forEach((id: string) => {
+                        if (id === activePreviewId) {
+                            // For the active clip set panel state so sync useEffect persists it
+                            setSelectedEffect(effectId as any);
+                        } else {
+                            // Directly write into clipSettings for non-active clips
+                            setClipSettings((prev: any) => ({
+                                ...prev,
+                                [id]: { ...(prev[id] || {}), selectedEffect: effectId }
+                            }));
+                        }
+                    });
+                    break;
+                }
+
+                case 'applyFilter':
+                case 'removeFilter': {
+                    const filterId = type === 'removeFilter' ? 'none' : capabilityId;
+                    clipIds.forEach((id: string) => {
+                        if (id === activePreviewId) {
+                            setSelectedFilter(filterId as any);
+                        } else {
+                            setClipSettings((prev: any) => ({
+                                ...prev,
+                                [id]: { ...(prev[id] || {}), selectedFilter: filterId }
+                            }));
+                        }
+                    });
+                    break;
+                }
+
+                case 'addTransition': {
+                    // Apply the transition from each resolved clip to its next clip
+                    clipIds.forEach((id: string) => {
+                        setClipTransitions((prev: any) => ({
+                            ...prev,
+                            [id]: capabilityId as any
+                        }));
+                        // If this is the active clip, show a preview animation
+                        if (id === activePreviewId) {
+                            const currentIndex = mediaItems.findIndex((item: any) => item.id === id);
+                            if (currentIndex !== -1 && currentIndex < mediaItems.length - 1) {
+                                const nextId = mediaItems[currentIndex + 1].id;
+                                setTransitionOverlay({
+                                    fromId: id,
+                                    toId: nextId,
+                                    type: capabilityId as any,
+                                    startAt: performance.now(),
+                                    durationMs: 1400,
+                                });
+                                setTransitionProgress(0);
+                            }
+                        }
+                    });
+                    break;
+                }
+
+                case 'addCaption': {
+                    if (!text) break;
+                    // Add a caption entry for each resolved clip
+                    const newCaptions = clipIds.map((id: string) => ({
+                        id: Math.random().toString(36).substr(2, 9),
+                        text: text as string,
+                        startTime: 0,
+                        endTime: 3,
+                        clipId: id,
+                    }));
+                    setCaptions((prev: any) => [...prev, ...newCaptions]);
+                    // Switch to the captions tool so the user sees them
+                    setActiveTool('captions');
+                    break;
+                }
+
+                case 'selectClip': {
+                    // Select the first resolved clip
+                    if (clipIds[0]) {
+                        setActivePreviewId(clipIds[0]);
+                    }
+                    break;
+                }
+
+                case 'applyTool': {
+                    // Activate the matching tool panel
+                    if (capabilityId) {
+                        setActiveTool(capabilityId);
+                        // Auto-expand the relevant inspector section
+                        if (['effects', 'transitions', 'filters'].includes(capabilityId)) {
+                            setExpandedSections((prev: any) => ({ ...prev, fx: true }));
+                        } else if (['speed', 'trim'].includes(capabilityId)) {
+                            setExpandedSections((prev: any) => ({ ...prev, speed: true }));
+                        } else if (['rotate', 'zoom', 'keyframe'].includes(capabilityId)) {
+                            setExpandedSections((prev: any) => ({ ...prev, transform: true }));
+                        } else if (capabilityId === 'crop') {
+                            setExpandedSections((prev: any) => ({ ...prev, cropping: true }));
+                        } else if (capabilityId === 'volume') {
+                            setExpandedSections((prev: any) => ({ ...prev, audio: true }));
+                        } else if (capabilityId === 'text-tool') {
+                            setExpandedSections((prev: any) => ({ ...prev, text: true }));
+                        }
+                    }
+                    break;
+                }
+
+                default:
+                    console.warn('[CommandAgent] Unhandled action type:', type);
+            }
+        }
+    }, [mediaItems, activePreviewId, setSelectedEffect, setSelectedFilter, setClipSettings,
+        setClipTransitions, setTransitionOverlay, setTransitionProgress, setCaptions,
+        setActiveTool, setActivePreviewId, setExpandedSections]);
+    // ────────────────────────────────────────────────────────────────────────
+
     const handleGenerate = () => {
         const effectSettings = {
             blurAmount,
@@ -4551,7 +4704,6 @@ export const QuickEditStyleScreen = memo(function QuickEditStyleScreen() {
 
                         {/* ── Icon Tab Rail (far left, like Filmora) ── */}
                         {(() => {
-                            const [leftTab, setLeftTab] = useState<'media' | 'stock' | 'audio' | 'titles' | 'transitions' | 'effects' | 'filters' | 'stickers' | 'tools'>('media');
                             const leftTabs = [
                                 { id: 'media',       icon: Film,         label: 'Media'       },
                                 { id: 'stock',       icon: Crown,        label: 'Stock Media' },
@@ -4560,7 +4712,7 @@ export const QuickEditStyleScreen = memo(function QuickEditStyleScreen() {
                                 { id: 'transitions', icon: Layers,       label: 'Transitions' },
                                 { id: 'effects',     icon: Sparkle,      label: 'Effects'     },
                                 { id: 'filters',     icon: Palette,      label: 'Filters'     },
-                                { id: 'stickers',    icon: Smile,        label: 'Stickers'    },
+                                { id: 'frames',      icon: Square,       label: 'Frames'      },
                                 { id: 'tools',       icon: Zap,          label: 'Tools'       },
                             ] as const;
 
@@ -4903,16 +5055,38 @@ export const QuickEditStyleScreen = memo(function QuickEditStyleScreen() {
                                             </div>
                                         )}
 
-                                        {/* ── STICKERS panel ── */}
-                                        {leftTab === 'stickers' && (
+                                        {/* ── FRAMES panel ── */}
+                                        {leftTab === 'frames' && (
                                             <div className="flex-1 overflow-y-auto p-3 custom-scrollbar flex flex-col gap-3 bg-[#0b0d26]">
-                                                <div className="text-[8px] font-bold uppercase tracking-widest text-slate-500 mb-1">Stickers & Emojis</div>
-                                                <div className="grid grid-cols-4 gap-2">
-                                                    {['👍', '🔥', '✨', '🎬', '❤️', '🎉', '🌟', '👀', '💯', '🚀', '💥', '💡'].map((emoji) => (
-                                                        <button key={emoji} className="aspect-square rounded-xl bg-white/[0.03] border border-white/5 hover:bg-white/10 text-xl flex items-center justify-center transition-all">
-                                                            {emoji}
-                                                        </button>
-                                                    ))}
+                                                <div className="text-[8px] font-bold uppercase tracking-widest text-slate-500 mb-1">Select a Video Frame Overlay</div>
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    {[
+                                                        { id: 'none', label: 'No Frame', desc: 'Original Clean look' },
+                                                        { id: 'neon', label: 'Neon Glow', desc: 'Vibrant neon borders' },
+                                                        { id: 'polaroid', label: 'Retro Polaroid', desc: 'Classic white polaroid border' },
+                                                        { id: 'vignette', label: 'Vignette', desc: 'Soft shadow edges' },
+                                                        { id: 'cinematic', label: 'Cinematic Bars', desc: 'Wide cinema crop' },
+                                                        { id: 'vhs', label: 'VHS Record', desc: 'Vintage recording HUD' },
+                                                        { id: 'hud', label: 'Future Tech', desc: 'Sci-fi holographic HUD' },
+                                                    ].map((frame) => {
+                                                        const isSelected = selectedFrameId === frame.id || (frame.id === 'none' && !selectedFrameId);
+                                                        return (
+                                                            <button
+                                                                key={frame.id}
+                                                                onClick={() => {
+                                                                    setSelectedFrameId(frame.id === 'none' ? null : frame.id);
+                                                                }}
+                                                                className={`relative flex flex-col items-start p-2.5 rounded-xl border text-left transition-all duration-200 group overflow-hidden ${
+                                                                    isSelected
+                                                                        ? 'bg-purple-500/10 border-purple-500/60 shadow-[0_0_10px_rgba(168,85,247,0.15)]'
+                                                                        : 'bg-white/[0.03] border-white/[0.07] hover:bg-white/[0.07] hover:border-white/20'
+                                                                }`}
+                                                            >
+                                                                <span className="text-[9px] font-bold text-slate-200 uppercase tracking-wider">{frame.label}</span>
+                                                                <span className="text-[7px] text-slate-500 leading-tight mt-0.5">{frame.desc}</span>
+                                                            </button>
+                                                        );
+                                                    })}
                                                 </div>
                                             </div>
                                         )}
@@ -5303,6 +5477,64 @@ export const QuickEditStyleScreen = memo(function QuickEditStyleScreen() {
                                         }}
                                     >
                                         {overlayText}
+                                    </div>
+                                )}
+
+                                {/* Render Frame Overlay */}
+                                {selectedFrameId && (
+                                    <div className="absolute inset-0 pointer-events-none z-40 w-full h-full flex flex-col justify-between">
+                                        {/* Polaroid Frame */}
+                                        {selectedFrameId === 'polaroid' && (
+                                            <div className="absolute inset-0 border-[16px] border-slate-100 border-b-[48px] shadow-[inset_0_4px_10px_rgba(0,0,0,0.3)] flex items-end justify-center pb-2">
+                                                <span className="font-sans font-bold text-[8px] text-slate-700 tracking-widest uppercase">MEMORIES</span>
+                                            </div>
+                                        )}
+
+                                        {/* Neon Glow Frame */}
+                                        {selectedFrameId === 'neon' && (
+                                            <div className="absolute inset-0 border-2 border-purple-500 shadow-[inset_0_0_30px_rgba(168,85,247,0.6)] animate-pulse" />
+                                        )}
+
+                                        {/* Vignette Frame */}
+                                        {selectedFrameId === 'vignette' && (
+                                            <div className="absolute inset-0 shadow-[inset_0_0_100px_rgba(0,0,0,0.95)]" />
+                                        )}
+
+                                        {/* Cinematic Bars */}
+                                        {selectedFrameId === 'cinematic' && (
+                                            <div className="absolute inset-0 border-y-[32px] border-black" />
+                                        )}
+
+                                        {/* VHS Record Frame */}
+                                        {selectedFrameId === 'vhs' && (
+                                            <div className="absolute inset-0 border border-white/20 p-3 flex flex-col justify-between select-none">
+                                                <div className="flex justify-between font-mono text-[8px] text-white/80 drop-shadow-md">
+                                                    <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse" /> REC</span>
+                                                    <span>SP 0:00:00</span>
+                                                </div>
+                                                <div className="flex justify-between font-mono text-[8px] text-white/80 drop-shadow-md">
+                                                    <span>100%</span>
+                                                    <span>12 OCT 1998</span>
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* Futuristic HUD Frame */}
+                                        {selectedFrameId === 'hud' && (
+                                            <div className="absolute inset-0 border border-cyan-500/20 p-3 flex flex-col justify-between select-none">
+                                                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 border border-cyan-500/40 rounded-full flex items-center justify-center">
+                                                    <div className="w-1 h-1 bg-cyan-400 rounded-full" />
+                                                </div>
+                                                <div className="flex justify-between font-mono text-[7px] text-cyan-400/80 drop-shadow">
+                                                    <span>SYS STATUS: ACTIVE</span>
+                                                    <span>LOCK_ON: AUTO</span>
+                                                </div>
+                                                <div className="flex justify-between font-mono text-[7px] text-cyan-400/80 drop-shadow">
+                                                    <span>ZOOM: 1.5X</span>
+                                                    <span>ALT: 420m</span>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
 
@@ -5814,10 +6046,18 @@ export const QuickEditStyleScreen = memo(function QuickEditStyleScreen() {
 
                                 {/* ── VIDEO -> MASK & AI MATTE PLACEHOLDERS ── */}
                                 {inspectorTab === 'video' && inspectorSubTab !== 'basic' && (
-                                    <div className="flex flex-col items-center justify-center py-10 text-center gap-2">
-                                        <Wand2 className="w-8 h-8 text-teal-400 animate-pulse" />
-                                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">{inspectorSubTab} Controls</span>
-                                        <span className="text-[9px] text-slate-500 max-w-[200px]">Advanced AI tools are ready to analyze and map targets. Click generate to apply.</span>
+                                    <div className="flex flex-col h-full items-center justify-center py-2 text-center gap-2">
+                                        {inspectorSubTab === 'ai-matte' ? (
+                                            <div className="w-full h-[320px] bg-black/20 rounded-xl overflow-hidden p-2">
+                                                <CommandAgentPanel onExecuteActions={handleCommandActions} />
+                                            </div>
+                                        ) : (
+                                            <>
+                                                <Wand2 className="w-8 h-8 text-teal-400 animate-pulse mt-8" />
+                                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">{inspectorSubTab} Controls</span>
+                                                <span className="text-[9px] text-slate-500 max-w-[200px]">Advanced AI tools are ready to analyze and map targets. Click generate to apply.</span>
+                                            </>
+                                        )}
                                     </div>
                                 )}
 

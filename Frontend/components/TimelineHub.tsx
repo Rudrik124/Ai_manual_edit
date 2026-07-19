@@ -391,7 +391,7 @@ export const TimelineHub = memo(({
 
   /* ── Clip color palette ────────────────────────────────────── */
   const clipColors: Record<string, { bg: string; border: string; text: string; dot: string }> = {
-    video:  { bg: "bg-teal-950/70",     border: "border-teal-500/40",    text: "text-teal-200",    dot: "bg-teal-400"    },
+    video:  { bg: "bg-purple-950/70",     border: "border-purple-500/40",    text: "text-purple-200",    dot: "bg-purple-400"    },
     image:  { bg: "bg-indigo-950/70",  border: "border-indigo-500/40",  text: "text-indigo-200",  dot: "bg-indigo-400"  },
     audio:  { bg: "bg-fuchsia-950/70", border: "border-fuchsia-500/40", text: "text-fuchsia-200", dot: "bg-fuchsia-400" },
     text:   { bg: "bg-sky-950/70",     border: "border-sky-500/40",     text: "text-sky-200",     dot: "bg-sky-400"     },
@@ -399,7 +399,7 @@ export const TimelineHub = memo(({
   };
 
   const clipColorsSelected: Record<string, { bg: string; border: string; ring: string }> = {
-    video:  { bg: "bg-teal-900/80",    border: "border-teal-300",      ring: "shadow-[0_0_12px_rgba(45,212,191,0.4)]"  },
+    video:  { bg: "bg-purple-900/80",    border: "border-purple-300",      ring: "shadow-[0_0_12px_rgba(168,85,247,0.4)]"  },
     image:  { bg: "bg-indigo-900/80",  border: "border-indigo-300",   ring: "shadow-[0_0_12px_rgba(99,102,241,0.4)]"  },
     audio:  { bg: "bg-fuchsia-900/80", border: "border-fuchsia-300",  ring: "shadow-[0_0_12px_rgba(217,70,239,0.4)]"  },
     text:   { bg: "bg-sky-900/80",     border: "border-sky-300",      ring: "shadow-[0_0_12px_rgba(56,189,248,0.4)]"  },
@@ -909,7 +909,7 @@ export const TimelineHub = memo(({
   }, [selectedClipIds, clipboard, handleCopy, handlePaste, handleDuplicate, handleSplitClip, handleAddMarker, handleDeleteClip]);
 
   const trackAccent: Record<string, string> = {
-    video:   "bg-teal-500",
+    video:   "bg-purple-500",
     audio:   "bg-fuchsia-500",
     text:    "bg-sky-500",
     effect:  "bg-emerald-500",
@@ -1244,9 +1244,9 @@ export const TimelineHub = memo(({
                           >
                              {/* ── VIDEO Clip Layout (Header + Filmstrip + Waveform) ── */}
                              {clip.type === "video" && (
-                               <div className="absolute inset-0 flex flex-col bg-[#071a19] rounded-xl overflow-hidden">
+                               <div className="absolute inset-0 flex flex-col bg-[#140a24] rounded-xl overflow-hidden">
                                  {/* Clip Header (Top Strip) */}
-                                 <div className="h-[22px] bg-[#1a7a59] flex items-center justify-between px-2 shrink-0 z-20 select-none">
+                                 <div className="h-[22px] bg-[#6d28d9] flex items-center justify-between px-2 shrink-0 z-20 select-none">
                                    <div className="flex items-center gap-1.5 min-w-0">
                                      <span className="text-[10px] shrink-0">🎬</span>
                                      <span className="text-[10px] font-bold text-white truncate max-w-[150px] md:max-w-[280px]">
@@ -1259,8 +1259,8 @@ export const TimelineHub = memo(({
                                      {isClipMuted && <span className="text-[8px] font-bold text-rose-300">🔇</span>}
                                      {clip.isLocked && <span className="text-[8px] font-bold text-amber-300">🔒</span>}
                                      {(clipSpeeds[clip.id] || clipReverses[clip.id]) && <span className="text-[8px] font-bold text-blue-300">✨ FX</span>}
-                                     <span className="text-[8px] font-bold text-emerald-200 bg-[#0e3f2d] px-1 rounded">⚡ Proxy</span>
-                                     <span className="text-[8px] font-mono font-medium text-teal-200 bg-[#0e3f2d] px-1 rounded">
+                                     <span className="text-[8px] font-bold text-purple-200 bg-[#3b0764] px-1 rounded">⚡ Proxy</span>
+                                     <span className="text-[8px] font-mono font-medium text-purple-200 bg-[#3b0764] px-1 rounded">
                                        {effDur.toFixed(1)}s
                                      </span>
                                    </div>
@@ -1268,41 +1268,48 @@ export const TimelineHub = memo(({
                                  
                                  {/* Filmstrip (Video Thumbnails) */}
                                  <div className="flex-1 flex overflow-hidden relative opacity-95">
-                                   {Array.from({ length: numFrames }).map((_, fi) => (
-                                     <div
-                                       key={fi}
-                                       className="shrink-0 relative overflow-hidden"
-                                       style={{ width: frameW, height: clipH - 35 }}
-                                     >
-                                       {clip.preview ? (
-                                         <video
-                                           src={clip.preview}
-                                           muted
-                                           className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-                                         />
-                                       ) : (
-                                         <div
-                                           className="absolute inset-0"
-                                           style={{
-                                             background: `linear-gradient(135deg, hsl(${(fi * 33) % 360}, 45%, 15%) 0%, hsl(${(fi * 33 + 45) % 360}, 45%, 10%) 100%)`
-                                           }}
-                                         />
-                                       )}
-                                       {fi > 0 && <div className="absolute inset-y-0 left-0 w-px bg-white/10 pointer-events-none" />}
-                                     </div>
-                                   ))}
+                                   {Array.from({ length: numFrames }).map((_, fi) => {
+                                      const frameTime = Math.min(trim.end, Math.max(trim.start, trim.start + fi * (effDur / numFrames)));
+                                      return (
+                                        <div
+                                          key={fi}
+                                          className="shrink-0 relative overflow-hidden"
+                                          style={{ width: frameW, height: clipH - 35 }}
+                                        >
+                                          {clip.preview ? (
+                                            <video
+                                              src={`${clip.preview}#t=${frameTime}`}
+                                              muted
+                                              preload="metadata"
+                                              onLoadedMetadata={(e) => {
+                                                e.currentTarget.currentTime = frameTime;
+                                              }}
+                                              className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                                            />
+                                          ) : (
+                                            <div
+                                              className="absolute inset-0"
+                                              style={{
+                                                background: `linear-gradient(135deg, hsl(${(fi * 33) % 360}, 45%, 15%) 0%, hsl(${(fi * 33 + 45) % 360}, 45%, 10%) 100%)`
+                                              }}
+                                            />
+                                          )}
+                                          {fi > 0 && <div className="absolute inset-y-0 left-0 w-px bg-white/10 pointer-events-none" />}
+                                        </div>
+                                      );
+                                    })}
                                    <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent pointer-events-none" />
                                  </div>
 
                                  {/* Divider Line */}
-                                 <div className="h-px bg-[#1a7a59]/60 shrink-0 z-20" />
+                                 <div className="h-px bg-[#6d28d9]/60 shrink-0 z-20" />
 
                                  {/* Audio Waveform representing audio track of video */}
-                                 <div className="h-[12px] bg-[#0c2f24] relative overflow-hidden shrink-0 z-20 flex items-center">
+                                 <div className="h-[12px] bg-[#0f0820] relative overflow-hidden shrink-0 z-20 flex items-center">
                                    <svg className="absolute inset-0 w-full h-full pointer-events-none opacity-85">
                                      <path
                                        d={generateWaveformPath(widthPx, 12, clip.id, waveDensity)}
-                                       stroke={isClipMuted ? "#64748b" : "#22c55e"}
+                                       stroke={isClipMuted ? "#64748b" : "#a855f7"}
                                        strokeWidth="1.2"
                                        fill="none"
                                      />
@@ -1429,8 +1436,8 @@ export const TimelineHub = memo(({
           transform: "translateX(-50%)",
         }}
       >
-        <div className="w-3.5 h-3.5 bg-red-500 rotate-45 border border-red-300 shadow-[0_0_8px_rgba(239,68,68,0.8)]" />
-        <div className="absolute top-3.5 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-red-500 shadow-[0_0_4px_rgba(239,68,68,0.5)]" />
+        <div className="w-3.5 h-3.5 bg-purple-600 rotate-45 border border-purple-300 shadow-[0_0_8px_rgba(124,58,237,0.8)]" />
+        <div className="absolute top-3.5 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-purple-600 shadow-[0_0_4px_rgba(124,58,237,0.5)]" />
       </div>
 
       {/* ═══════════════════ FOOTER STATS ═══════════════════ */}
