@@ -14,8 +14,6 @@ from pathlib import Path
 from dotenv import load_dotenv
 from flask import Flask, request, jsonify, send_file, abort
 from flask_cors import CORS
-from command_agent import parse_command
-from agent_registry import get_registry, reload_registry
 
 load_dotenv()
 
@@ -267,38 +265,6 @@ def get_project():
     })
 
 
-# ── Command Agent ─────────────────────────────────────────────
-
-@app.post("/api/command")
-def command_agent():
-    data = request.get_json(force=True)
-    command = data.get("command")
-    if not command or not isinstance(command, str) or not command.strip():
-        return jsonify({"error": "command (string) is required"}), 400
-    
-    result = parse_command(command.strip())
-    return jsonify(result)
-
-
-@app.get("/api/registry")
-def registry_list():
-    """Return the currently loaded capability registry (useful for debugging)."""
-    reg = get_registry()
-    summary = {
-        cat: [{"id": item["id"], "name": item["name"]} for item in items]
-        for cat, items in reg.items()
-    }
-    return jsonify(summary)
-
-
-@app.post("/api/registry/reload")
-def registry_reload():
-    """Hot-reload the capability registry from the frontend tsx file.
-    Call this after adding new effects/filters/transitions to style-screen.tsx
-    so the command engine picks them up immediately without a server restart."""
-    reg = reload_registry()
-    counts = {cat: len(items) for cat, items in reg.items()}
-    return jsonify({"reloaded": True, "counts": counts})
 
 
 # ── Aspect-ratio ─────────────────────────────────────────────

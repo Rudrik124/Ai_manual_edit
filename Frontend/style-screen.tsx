@@ -96,7 +96,6 @@ import { generateThumbnail } from "@/lib/thumbnail";
 import { CustomRatioModal } from "./components/CustomRatioModal";
 import { SlidersHorizontal } from "lucide-react";
 import { TimelineHub } from "./components/TimelineHub";
-import { CommandAgentPanel } from "./components/CommandAgentPanel";
 
 import { PremiumModal } from "@/components/premium-modal";
 import { MusicPickerModal } from "@/components/editor/music-picker-modal";
@@ -722,14 +721,6 @@ const FilmoraLeftPanel = memo(({
                                                 <Switch checked={aiOptions[opt.id]} onCheckedChange={() => toggleOption(opt.id)} className="scale-50 data-[state=checked]:bg-purple-500" />
                                             </div>
                                         ))}
-                                    </div>
-                                    <button 
-                                        onClick={() => window.open('http://localhost:5173', '_blank')}
-                                        className="mt-2 w-full flex items-center justify-center gap-2 p-2 rounded-lg bg-gradient-to-r from-teal-500/20 to-purple-500/20 border border-teal-500/30 hover:from-teal-500/30 hover:to-purple-500/30 transition-all text-slate-200 group"
-                                    >
-                                        <Wand2 className="w-4 h-4 text-teal-400 group-hover:scale-110 transition-transform" />
-                                        <span className="text-[9px] font-bold uppercase tracking-widest text-teal-300">Open Command Agent</span>
-                                    </button>
                                 </div>
                                 <div>
                                     <span className="text-[7.5px] font-bold text-slate-500 uppercase tracking-widest block mb-2">Creative Quick Tools</span>
@@ -4138,148 +4129,7 @@ export const QuickEditStyleScreen = memo(function QuickEditStyleScreen() {
         }
     };
 
-    // ── AI Command Agent action executor ──────────────────────────────────────
-    const handleCommandActions = useCallback((actions: any[]) => {
-        for (const action of actions) {
-            if (!action || action.type === 'unsupported') continue;
 
-            const { type, target, capabilityId, text } = action;
-
-            // Resolve clip indices from target string
-            // target can be: "clip 1", "clip 2", "all", "selected"
-            const resolveClipIds = (): string[] => {
-                if (target === 'all') return mediaItems.map((m: any) => m.id);
-                if (target === 'selected') return activePreviewId ? [activePreviewId] : [];
-                const m = /clip\s+(\d+)/i.exec(target || '');
-                if (m) {
-                    const idx = parseInt(m[1], 10) - 1; // 1-based -> 0-based
-                    if (mediaItems[idx]) return [mediaItems[idx].id];
-                }
-                // Fallback to active clip
-                return activePreviewId ? [activePreviewId] : [];
-            };
-
-            const clipIds = resolveClipIds();
-            if (clipIds.length === 0) {
-                console.warn('[CommandAgent] No valid clip resolved for target:', target);
-                continue;
-            }
-
-            switch (type) {
-                case 'applyEffect':
-                case 'removeEffect': {
-                    const effectId = type === 'removeEffect' ? 'none' : capabilityId;
-                    clipIds.forEach((id: string) => {
-                        if (id === activePreviewId) {
-                            // For the active clip set panel state so sync useEffect persists it
-                            setSelectedEffect(effectId as any);
-                        } else {
-                            // Directly write into clipSettings for non-active clips
-                            setClipSettings((prev: any) => ({
-                                ...prev,
-                                [id]: { ...(prev[id] || {}), selectedEffect: effectId }
-                            }));
-                        }
-                    });
-                    break;
-                }
-
-                case 'applyFilter':
-                case 'removeFilter': {
-                    const filterId = type === 'removeFilter' ? 'none' : capabilityId;
-                    clipIds.forEach((id: string) => {
-                        if (id === activePreviewId) {
-                            setSelectedFilter(filterId as any);
-                        } else {
-                            setClipSettings((prev: any) => ({
-                                ...prev,
-                                [id]: { ...(prev[id] || {}), selectedFilter: filterId }
-                            }));
-                        }
-                    });
-                    break;
-                }
-
-                case 'addTransition': {
-                    // Apply the transition from each resolved clip to its next clip
-                    clipIds.forEach((id: string) => {
-                        setClipTransitions((prev: any) => ({
-                            ...prev,
-                            [id]: capabilityId as any
-                        }));
-                        // If this is the active clip, show a preview animation
-                        if (id === activePreviewId) {
-                            const currentIndex = mediaItems.findIndex((item: any) => item.id === id);
-                            if (currentIndex !== -1 && currentIndex < mediaItems.length - 1) {
-                                const nextId = mediaItems[currentIndex + 1].id;
-                                setTransitionOverlay({
-                                    fromId: id,
-                                    toId: nextId,
-                                    type: capabilityId as any,
-                                    startAt: performance.now(),
-                                    durationMs: 1400,
-                                });
-                                setTransitionProgress(0);
-                            }
-                        }
-                    });
-                    break;
-                }
-
-                case 'addCaption': {
-                    if (!text) break;
-                    // Add a caption entry for each resolved clip
-                    const newCaptions = clipIds.map((id: string) => ({
-                        id: Math.random().toString(36).substr(2, 9),
-                        text: text as string,
-                        startTime: 0,
-                        endTime: 3,
-                        clipId: id,
-                    }));
-                    setCaptions((prev: any) => [...prev, ...newCaptions]);
-                    // Switch to the captions tool so the user sees them
-                    setActiveTool('captions');
-                    break;
-                }
-
-                case 'selectClip': {
-                    // Select the first resolved clip
-                    if (clipIds[0]) {
-                        setActivePreviewId(clipIds[0]);
-                    }
-                    break;
-                }
-
-                case 'applyTool': {
-                    // Activate the matching tool panel
-                    if (capabilityId) {
-                        setActiveTool(capabilityId);
-                        // Auto-expand the relevant inspector section
-                        if (['effects', 'transitions', 'filters'].includes(capabilityId)) {
-                            setExpandedSections((prev: any) => ({ ...prev, fx: true }));
-                        } else if (['speed', 'trim'].includes(capabilityId)) {
-                            setExpandedSections((prev: any) => ({ ...prev, speed: true }));
-                        } else if (['rotate', 'zoom', 'keyframe'].includes(capabilityId)) {
-                            setExpandedSections((prev: any) => ({ ...prev, transform: true }));
-                        } else if (capabilityId === 'crop') {
-                            setExpandedSections((prev: any) => ({ ...prev, cropping: true }));
-                        } else if (capabilityId === 'volume') {
-                            setExpandedSections((prev: any) => ({ ...prev, audio: true }));
-                        } else if (capabilityId === 'text-tool') {
-                            setExpandedSections((prev: any) => ({ ...prev, text: true }));
-                        }
-                    }
-                    break;
-                }
-
-                default:
-                    console.warn('[CommandAgent] Unhandled action type:', type);
-            }
-        }
-    }, [mediaItems, activePreviewId, setSelectedEffect, setSelectedFilter, setClipSettings,
-        setClipTransitions, setTransitionOverlay, setTransitionProgress, setCaptions,
-        setActiveTool, setActivePreviewId, setExpandedSections]);
-    // ────────────────────────────────────────────────────────────────────────
 
     const handleGenerate = () => {
         const effectSettings = {
@@ -6047,17 +5897,11 @@ export const QuickEditStyleScreen = memo(function QuickEditStyleScreen() {
                                 {/* ── VIDEO -> MASK & AI MATTE PLACEHOLDERS ── */}
                                 {inspectorTab === 'video' && inspectorSubTab !== 'basic' && (
                                     <div className="flex flex-col h-full items-center justify-center py-2 text-center gap-2">
-                                        {inspectorSubTab === 'ai-matte' ? (
-                                            <div className="w-full h-[320px] bg-black/20 rounded-xl overflow-hidden p-2">
-                                                <CommandAgentPanel onExecuteActions={handleCommandActions} />
-                                            </div>
-                                        ) : (
-                                            <>
-                                                <Wand2 className="w-8 h-8 text-teal-400 animate-pulse mt-8" />
-                                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">{inspectorSubTab} Controls</span>
-                                                <span className="text-[9px] text-slate-500 max-w-[200px]">Advanced AI tools are ready to analyze and map targets. Click generate to apply.</span>
-                                            </>
-                                        )}
+                                        <>
+                                            <Wand2 className="w-8 h-8 text-teal-400 animate-pulse mt-8" />
+                                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-200">{inspectorSubTab} Controls</span>
+                                            <span className="text-[9px] text-slate-500 max-w-[200px]">Advanced AI tools are ready to analyze and map targets. Click generate to apply.</span>
+                                        </>
                                     </div>
                                 )}
 
